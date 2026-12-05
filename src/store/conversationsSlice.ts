@@ -190,6 +190,22 @@ const slice = createSlice({
         resetConversations() {
             return initialState
         },
+        setUserOnline(
+            state,
+            action: PayloadAction<{ name: string; online: boolean }>
+        ) {
+            const { name, online } = action.payload
+            state.list.forEach((conv) => {
+                if (conv.type === 'direct' && conv.name === name) {
+                    conv.online = online
+                }
+                if (conv.members) {
+                    conv.members.forEach((m) => {
+                        if (m.name === name) m.online = online
+                    })
+                }
+            })
+        },
     },
     extraReducers: (builder) => {
         builder
@@ -200,8 +216,15 @@ const slice = createSlice({
             .addCase(fetchConversations.fulfilled, (state, action) => {
                 state.loading = false
                 const fetchedIds = new Set(action.payload.map((c) => c.id))
+                const prevMap = new Map(state.list.map((c) => [c.id, c]))
+                const merged = action.payload.map((c) => {
+                    const prev = prevMap.get(c.id)
+                    return prev
+                        ? { ...c, online: prev.online, members: prev.members ?? c.members, lastMessage: prev.lastMessage || c.lastMessage }
+                        : c
+                })
                 const extra = state.list.filter((c) => !fetchedIds.has(c.id))
-                state.list = [...extra, ...action.payload]
+                state.list = [...extra, ...merged]
             })
             .addCase(fetchConversations.rejected, (state, action) => {
                 state.loading = false
@@ -219,7 +242,17 @@ const slice = createSlice({
                 const conv = state.list.find((c) => c.id === convId)
                 if (conv) {
                     if (members && members.length > 0) {
-                        conv.members = members
+                        const me = currentUser()
+                        const oldOnlineMap = new Map(
+                            (conv.members ?? []).map((m) => [m.name, m.online])
+                        )
+                        conv.members = members.map((m) => ({
+                            ...m,
+                            online: oldOnlineMap.has(m.name)
+                                ? Boolean(oldOnlineMap.get(m.name))
+                                : m.name === me,
+                        }))
+
                     }
                     const latest = messages[messages.length - 1]
                     if (latest) {
@@ -238,7 +271,7 @@ const slice = createSlice({
     },
 })
 
-export const { setActive, addConversation, removeConversation, appendMessage, setConversationMembers, setConversationMessages, resetConversations } = slice.actions
+export const { setActive, addConversation, removeConversation, appendMessage, setConversationMembers, setConversationMessages , setUserOnline, resetConversations } = slice.actions
 export default slice.reducer
 export const selectActive = (s: RootState) =>
     s.conversations.list.find((c) => c.id === s.conversations.activeId) ?? null
