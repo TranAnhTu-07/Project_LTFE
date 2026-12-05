@@ -3,9 +3,12 @@ import { Link, useNavigate } from 'react-router-dom'
 import { ArrowLeft, LogOut } from 'lucide-react'
 import { ensureLogin, logout } from '../api/auth.ts'
 import '../styles/Profile.css'
+import { useDispatch } from 'react-redux'
+import { resetConversations } from '../store/conversationsSlice.ts'
 
 export default function Profile() {
     const navigate = useNavigate()
+    const dispatch = useDispatch()
 
     const username = localStorage.getItem('user') || ''
     const storageKey = `profile_${username}`
@@ -48,6 +51,7 @@ export default function Profile() {
         try {
             await logout()
         } finally {
+            dispatch(resetConversations())
             navigate('/login', { replace: true })
         }
     }
