@@ -6,6 +6,7 @@ import type { AppDispatch, RootState } from '../store';
 import {
     appendMessage,
     fetchConversationMessages,
+    removeMessage,
     setConversationMembers,
     setConversationMessages,
     setUserOnline
@@ -161,7 +162,6 @@ export default function ChatWindow({ conversation, onToggleInfo, onBackMobile }:
         );
     };
 
-    // console.log loại phòng khi mở và tải tin nhắn + danh sách thành viên
     useEffect(() => {
         if (!conversation) return;
 
@@ -305,8 +305,9 @@ export default function ChatWindow({ conversation, onToggleInfo, onBackMobile }:
         if (textareaRef.current) {
             textareaRef.current.style.height = '24px';
         }
+        const tempId = -Date.now();
         const optimisticMsg: ChatMessage = {
-            id: -Date.now(),
+            id: tempId,
             name: senderName,
             type: roomMode ? 1 : 0,
             to: liveConversation.name,
@@ -322,8 +323,10 @@ export default function ChatWindow({ conversation, onToggleInfo, onBackMobile }:
             // const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
 
         } catch (err) {
-            showToast(err instanceof Error ? err.message : 'Gửi tin nhắn thất bại', 'error');
-        }
+        dispatch(removeMessage({ convId: liveConversation.id, messageId: tempId }));
+        setInputValue((prev) => prev || content);
+        showToast(err instanceof Error ? err.message : 'Gửi tin nhắn thất bại', 'error');
+    }
     };
 
     const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
