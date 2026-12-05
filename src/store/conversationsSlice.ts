@@ -163,6 +163,33 @@ const slice = createSlice({
                 })
             }
         },
+
+        removeMessage(
+            state,
+            action: PayloadAction<{ convId: string; messageId: number }>
+        ) {
+            const { convId, messageId } = action.payload
+            const current = state.messagesByConv[convId]
+            if (!current) return
+
+            const next = current.filter((m) => m.id !== messageId)
+            state.messagesByConv[convId] = next
+
+            // Cập nhật lại tin nhắn cuối + thời gian ở danh sách hội thoại
+            const conv = state.list.find((c) => c.id === convId)
+            if (!conv) return
+
+            const latest = next[next.length - 1]
+            if (latest) {
+                conv.lastMessage = latest.mes
+                if (latest.createAt) {
+                    conv.actionTime = latest.createAt
+                    conv.time = formatFromMessage(latest)
+                }
+            } else {
+                conv.lastMessage = conv.type === 'room' ? 'Phòng trò chuyện' : 'Bắt đầu trò chuyện'
+            }
+        },
         setConversationMembers(
             state,
             action: PayloadAction<{ convId: string; members: Member[] }>
@@ -271,7 +298,7 @@ const slice = createSlice({
     },
 })
 
-export const { setActive, addConversation, removeConversation, appendMessage, setConversationMembers, setConversationMessages , setUserOnline, resetConversations } = slice.actions
+export const { setActive, addConversation, removeConversation, appendMessage, removeMessage, setConversationMembers, setConversationMessages , setUserOnline, resetConversations } = slice.actions
 export default slice.reducer
 export const selectActive = (s: RootState) =>
     s.conversations.list.find((c) => c.id === s.conversations.activeId) ?? null
