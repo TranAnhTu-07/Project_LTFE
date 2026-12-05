@@ -1,13 +1,12 @@
-import { useState, useRef, useEffect, type KeyboardEvent, type ChangeEvent } from 'react';
-import { Search, MoreVertical, Send, Hash, Users, X, ChevronUp, ChevronDown, ArrowLeft } from 'lucide-react';
+import { Fragment, useState, useRef, useEffect, type KeyboardEvent, type ChangeEvent } from 'react';import { Search, MoreVertical, Send, Hash, Users, X, ChevronUp, ChevronDown, ArrowLeft } from 'lucide-react';
 import { useDispatch, useSelector } from 'react-redux';
-import MessageBubble, { type Message } from './MessageBubble';
+import MessageBubble, {} from './MessageBubble';
 import type { ChatMessage, Conversation, Member } from '../types';
 import type { AppDispatch, RootState } from '../store';
 import { appendMessage, fetchConversationMessages, setConversationMembers, setConversationMessages } from '../store/conversationsSlice';
 import { useToast } from '../context/ToastContext';
 import { sendChat, joinRoom } from '../api/chat';
-import {isRoomConversation, nowActionTime} from '../utils/conversation';
+import {formatClock, formatDateDivider, isRoomConversation, nowActionTime} from '../utils/conversation';
 
 type ChatWindowProps = {
     conversation: Conversation | null;
@@ -82,13 +81,13 @@ export default function ChatWindow({ conversation, onToggleInfo, onBackMobile }:
     const rawMessages: ChatMessage[] = liveConversation
         ? messagesByConv[liveConversation.id] ?? []
         : [];
-
     const currentUser = localStorage.getItem('user') ?? '';
-    const messages: Message[] = rawMessages.map((item, idx) => ({
+    const messages = rawMessages.map((item, idx) => ({
         id: item.id !== undefined ? String(item.id) : `${item.name}-${item.createAt ?? ''}-${idx}`,
         name: item.name,
         text: item.mes,
-        time: item.createAt ?? '',
+        time: item.createAt ? formatClock(item.createAt) : '',
+        dateLabel: item.createAt ? formatDateDivider(item.createAt) : '',
         isOwn: item.name === currentUser,
     }));
 
@@ -264,23 +263,22 @@ export default function ChatWindow({ conversation, onToggleInfo, onBackMobile }:
         if (textareaRef.current) {
             textareaRef.current.style.height = '24px';
         }
-
+        const optimisticMsg: ChatMessage = {
+            id: -Date.now(),
+            name: senderName,
+            type: roomMode ? 1 : 0,
+            to: liveConversation.name,
+            mes: content,
+            createAt: nowActionTime(),
+        };
+        dispatch(appendMessage(optimisticMsg));
+        requestAnimationFrame(() => {
+            messagesEndRef.current?.scrollIntoView({behavior: 'smooth'});
+        });
         try {
             await sendChat(chatType, liveConversation.name, content);
             // const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
-            const optimisticMsg: ChatMessage = {
-                id: -Date.now(),
-                name: senderName,
-                type: roomMode ? 1 : 0,
-                to: liveConversation.name,
-                mes: content,
-                createAt: nowActionTime(),
-            };
 
-            dispatch(appendMessage(optimisticMsg));
-            requestAnimationFrame(() => {
-                messagesEndRef.current?.scrollIntoView({behavior: 'smooth'});
-            });
         } catch (err) {
             showToast(err instanceof Error ? err.message : 'Gửi tin nhắn thất bại', 'error');
         }
@@ -460,7 +458,8 @@ export default function ChatWindow({ conversation, onToggleInfo, onBackMobile }:
 
                     {!loadingMessages && !messagesError && messages.length === 0 && renderEmptyChat()}
 
-                    {messages.map((msg) => {
+                    {messages.map((msg, idx) => {
+                        const showDateDivider = msg.dateLabel && msg.dateLabel !== messages[idx - 1]?.dateLabel;
                         const isMatched =
                             !!normalizedQuery &&
                             (msg.text.toLowerCase().includes(normalizedQuery) ||
@@ -468,19 +467,28 @@ export default function ChatWindow({ conversation, onToggleInfo, onBackMobile }:
                         const isCurrentMatch = activeMatch?.id === msg.id;
 
                         return (
-                            <div
-                                key={msg.id}
-                                data-msg-id={msg.id}
-                                className={
-                                    isCurrentMatch
-                                        ? 'chat-msg-match active'
-                                        : isMatched
-                                            ? 'chat-msg-match'
-                                            : undefined
-                                }
-                            >
-                                <MessageBubble message={msg} />
-                            </div>
+                            <Fragment key={msg.id}>
+                                {showDateDivider && (
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', margin: '16px 0' }}>
+                                        <div style={{ flex: 1, height: '1px', backgroundColor: '#e5e7eb' }} />
+                                        <span style={{ fontSize: '12px', color: '#9ca3af', whiteSpace: 'nowrap' }}>{msg.dateLabel}</span>
+                                        <div style={{ flex: 1, height: '1px', backgroundColor: '#e5e7eb' }} />
+                                    </div>
+                                )}
+
+                                <div
+                                    data-msg-id={msg.id}
+                                    className={
+                                        isCurrentMatch
+                                            ? 'chat-msg-match active'
+                                            : isMatched
+                                                ? 'chat-msg-match'
+                                                : undefined
+                                    }
+                                >
+                                    <MessageBubble message={msg} />
+                                </div>
+                            </Fragment>
                         );
                     })}
 
