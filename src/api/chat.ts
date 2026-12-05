@@ -19,7 +19,7 @@ export const outRoom = async (name: string): Promise<{ mes: string }> => {
     return res.data;
 };
 export const getRoomMessages = async (name: string, page: number = 1): Promise<RoomData> => {
-    const res = await request('GET_ROOM_MESSAGES', { name, page });
+    const res = await request('GET_ROOM_CHAT_MES', { name, page });
     return res.data;
     // try {
     //     const res = await request('GET_ROOM_CHAT_MES', { name, page });

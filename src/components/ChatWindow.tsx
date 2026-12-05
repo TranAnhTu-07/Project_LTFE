@@ -3,9 +3,15 @@ import { useDispatch, useSelector } from 'react-redux';
 import MessageBubble, {} from './MessageBubble';
 import type { ChatMessage, Conversation, Member } from '../types';
 import type { AppDispatch, RootState } from '../store';
-import { appendMessage, fetchConversationMessages, setConversationMembers, setConversationMessages } from '../store/conversationsSlice';
+import {
+    appendMessage,
+    fetchConversationMessages,
+    setConversationMembers,
+    setConversationMessages,
+    setUserOnline
+} from '../store/conversationsSlice';
 import { useToast } from '../context/ToastContext';
-import { sendChat, joinRoom } from '../api/chat';
+import {sendChat, joinRoom, checkOnline} from '../api/chat';
 import {formatClock, formatDateDivider, isRoomConversation, nowActionTime} from '../utils/conversation';
 
 type ChatWindowProps = {
@@ -37,13 +43,14 @@ function extractRoomMembers(data: unknown): Member[] | undefined {
     //         online: true,
     //     };
     // });
+    const me = localStorage.getItem('user') ?? '';
     const members: Member[] = (list ?? []).map((item, idx) => {
         const u = (item ?? {}) as Record<string, unknown>;
         const name = String(u.name ?? u.username ?? 'Thành viên');
         return {
             id: String(u.id ?? u._id ?? idx),
             name,
-            online: true,
+            online: name === me,
             role: ownerName && name === ownerName ? 'admin' : undefined,
         };
     });
@@ -52,7 +59,7 @@ function extractRoomMembers(data: unknown): Member[] | undefined {
         members.unshift({
             id: `owner-${ownerName}`,
             name: ownerName,
-            online: true,
+            online: ownerName === me,
             role: 'admin',
         });
     }
@@ -235,6 +242,41 @@ export default function ChatWindow({ conversation, onToggleInfo, onBackMobile }:
             cancelled = true;
         };
     }, [conversation?.id, conversation?.type, conversation?.name, dispatch, showToast]);
+
+    const memberNamesKey = (liveConversation?.members ?? []).map((m) => m.name).join(',');
+    // tự động kiểm tra trạng thái online mỗi 15 giây
+    useEffect(() => {
+        if (!liveConversation || !isRoomConversation(liveConversation)) return;
+
+        let cancelled = false;
+        const me = localStorage.getItem('user') ?? '';
+
+        const syncOnlineStatus = async () => {
+            const targets = (liveConversation.members ?? [])
+                .map((m) => m.name)
+                .filter((n) => n && n !== me);
+
+            for (const userName of targets) {
+                if (cancelled) return;
+                try {
+                    const res = await checkOnline(userName);
+                    if (!cancelled) {
+                        dispatch(setUserOnline({ name: userName, online: Boolean(res?.status) }));
+                    }
+                } catch {
+                    // Bỏ qua nếu lỗi mạng tạm thời
+                }
+            }
+        };
+
+        syncOnlineStatus();
+        const timer = setInterval(syncOnlineStatus, 15000);
+
+        return () => {
+            cancelled = true;
+            clearInterval(timer);
+        };
+    }, [liveConversation?.id, liveConversation?.type, memberNamesKey, dispatch]);
 
     // Cuộn xuống cuối khi tải xong hoặc khi có tin nhắn mới trong cuộc trò chuyện hiện tại
     useEffect(() => {
