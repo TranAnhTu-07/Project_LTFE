@@ -130,7 +130,7 @@ function sendAndWait(event: string, data?: unknown, timeout = 15000): Promise<Se
 
         const timer = setTimeout(() => {
             off();
-            reject(new Error('Server không phản hồi'));
+            reject(new Error(`Server không phản hồi (${event})`));
         }, timeout);
 
         send(event, data).catch((err) => {
@@ -158,6 +158,6 @@ export function request(event: string, data?: unknown, timeout = 15000): Promise
         if (eventQueues.get(event) === task) {
             eventQueues.delete(event);
         }
-    });
+    }).catch(() => {});
     return task;
 }

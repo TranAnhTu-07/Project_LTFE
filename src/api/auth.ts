@@ -13,6 +13,10 @@ export const register = (user: string, pass: string) =>
 export async function login(user: string, pass: string) {
     const res = await request('LOGIN', { user, pass});
 
+    if (localStorage.getItem('user') !== user) {
+        localStorage.removeItem('profile');
+    }
+
     localStorage.setItem('user', user);
     localStorage.setItem('reLoginCode', res.data.RE_LOGIN_CODE);
     isAuthenticated = true;
@@ -23,6 +27,7 @@ export const logout = () => {
     setAutoReconnect(false);
     localStorage.removeItem('user');
     localStorage.removeItem('reLoginCode');
+    localStorage.removeItem('profile');
     return send('LOGOUT');
 };
 
@@ -34,6 +39,9 @@ export async function ensureLogin(): Promise<boolean> {
     const code = localStorage.getItem('reLoginCode');
 
     if (!user || !code) {
+        if (window.location.pathname !== '/login') {
+            window.location.replace('/login');
+        }
         return Promise.reject(new Error('Chưa đăng nhập'));
     }
 
@@ -52,6 +60,10 @@ export async function ensureLogin(): Promise<boolean> {
                 setAutoReconnect(false);
                 localStorage.removeItem('user');
                 localStorage.removeItem('reLoginCode');
+                localStorage.removeItem('profile');
+                if (window.location.pathname !== '/login') {
+                    window.location.replace('/login');
+                }
             }
             throw error;
         } finally {

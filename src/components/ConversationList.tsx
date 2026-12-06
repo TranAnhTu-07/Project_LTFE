@@ -4,10 +4,10 @@ import { useDispatch, useSelector } from 'react-redux'
 
 import type { Conversation } from '../types'
 import type { AppDispatch, RootState } from '../store'
-import { fetchConversations } from '../store/conversationsSlice'
-import { conversationId, formatTime, nowActionTime } from '../utils/conversation'
+import {fetchConversations, setUserOnline} from '../store/conversationsSlice'
+import {conversationId, formatTime, isDirectConversation, nowActionTime} from '../utils/conversation'
 import CreateRoomModal, {type ModalMode} from './CreateRoomModal'
-import {createRoom, checkExist, joinRoom} from '../api/chat'
+import {createRoom, checkExist, joinRoom, checkOnline} from '../api/chat'
 
 const tabs = ['Tất cả', 'Chưa đọc', 'Nhóm', 'Trực tiếp']
 
@@ -74,6 +74,40 @@ export function ConversationList({ activeId, onSelect, onCreate }: Props) {
     useEffect(() => {
         dispatch(fetchConversations())
     }, [dispatch])
+
+    const directNamesKey = (conversations ?? [])
+        .filter((c) => isDirectConversation(c))
+        .map((c) => c.name)
+        .join(',');
+
+    useEffect(() => {
+        if (!directNamesKey) return;
+
+        let cancelled = false;
+        const directNames = directNamesKey.split(',').filter(Boolean);
+
+        const syncSidebarOnline = async () => {
+            for (const userName of directNames) {
+                if (cancelled) return;
+                try {
+                    const res = await checkOnline(userName);
+                    if (!cancelled) {
+                        dispatch(setUserOnline({ name: userName, online: Boolean(res?.status) }));
+                    }
+                } catch {
+
+                }
+            }
+        };
+
+        syncSidebarOnline();
+        const timer = setInterval(syncSidebarOnline, 15000);
+
+        return () => {
+            cancelled = true;
+            clearInterval(timer);
+        };
+    }, [directNamesKey, dispatch]);
 
     const filtered = conversations.filter((c) => {
         if (keyword && !c.name.toLowerCase().includes(keyword.toLowerCase())) return false

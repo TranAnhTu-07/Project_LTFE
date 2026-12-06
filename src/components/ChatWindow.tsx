@@ -1,13 +1,19 @@
-import { useState, useRef, useEffect, type KeyboardEvent, type ChangeEvent } from 'react';
-import { Search, MoreVertical, Send, Hash, Users, X, ChevronUp, ChevronDown, ArrowLeft } from 'lucide-react';
+import { Fragment, useState, useRef, useEffect, type KeyboardEvent, type ChangeEvent } from 'react';import { Search, MoreVertical, Send, Hash, Users, X, ChevronUp, ChevronDown, ArrowLeft } from 'lucide-react';
 import { useDispatch, useSelector } from 'react-redux';
-import MessageBubble, { type Message } from './MessageBubble';
+import MessageBubble, {} from './MessageBubble';
 import type { ChatMessage, Conversation, Member } from '../types';
 import type { AppDispatch, RootState } from '../store';
-import { appendMessage, fetchConversationMessages, setConversationMembers, setConversationMessages } from '../store/conversationsSlice';
+import {
+    appendMessage,
+    fetchConversationMessages,
+    removeMessage,
+    setConversationMembers,
+    setConversationMessages,
+    setUserOnline
+} from '../store/conversationsSlice';
 import { useToast } from '../context/ToastContext';
-import { sendChat, joinRoom } from '../api/chat';
-import {isRoomConversation, nowActionTime} from '../utils/conversation';
+import {sendChat, joinRoom, checkOnline} from '../api/chat';
+import {formatClock, formatDateDivider, isRoomConversation, nowActionTime} from '../utils/conversation';
 
 type ChatWindowProps = {
     conversation: Conversation | null;
@@ -38,13 +44,14 @@ function extractRoomMembers(data: unknown): Member[] | undefined {
     //         online: true,
     //     };
     // });
+    const me = localStorage.getItem('user') ?? '';
     const members: Member[] = (list ?? []).map((item, idx) => {
         const u = (item ?? {}) as Record<string, unknown>;
         const name = String(u.name ?? u.username ?? 'Thành viên');
         return {
             id: String(u.id ?? u._id ?? idx),
             name,
-            online: true,
+            online: name === me,
             role: ownerName && name === ownerName ? 'admin' : undefined,
         };
     });
@@ -53,7 +60,7 @@ function extractRoomMembers(data: unknown): Member[] | undefined {
         members.unshift({
             id: `owner-${ownerName}`,
             name: ownerName,
-            online: true,
+            online: ownerName === me,
             role: 'admin',
         });
     }
@@ -82,13 +89,13 @@ export default function ChatWindow({ conversation, onToggleInfo, onBackMobile }:
     const rawMessages: ChatMessage[] = liveConversation
         ? messagesByConv[liveConversation.id] ?? []
         : [];
-
     const currentUser = localStorage.getItem('user') ?? '';
-    const messages: Message[] = rawMessages.map((item, idx) => ({
+    const messages = rawMessages.map((item, idx) => ({
         id: item.id !== undefined ? String(item.id) : `${item.name}-${item.createAt ?? ''}-${idx}`,
         name: item.name,
         text: item.mes,
-        time: item.createAt ?? '',
+        time: item.createAt ? formatClock(item.createAt) : '',
+        dateLabel: item.createAt ? formatDateDivider(item.createAt) : '',
         isOwn: item.name === currentUser,
     }));
 
@@ -154,7 +161,6 @@ export default function ChatWindow({ conversation, onToggleInfo, onBackMobile }:
         );
     };
 
-    // console.log loại phòng khi mở và tải tin nhắn + danh sách thành viên
     useEffect(() => {
         if (!conversation) return;
 
@@ -236,6 +242,41 @@ export default function ChatWindow({ conversation, onToggleInfo, onBackMobile }:
         };
     }, [conversation?.id, conversation?.type, conversation?.name, dispatch, showToast]);
 
+    const memberNamesKey = (liveConversation?.members ?? []).map((m) => m.name).join(',');
+    // tự động kiểm tra trạng thái online mỗi 15 giây
+    useEffect(() => {
+        if (!liveConversation || !isRoomConversation(liveConversation)) return;
+
+        let cancelled = false;
+        const me = localStorage.getItem('user') ?? '';
+
+        const syncOnlineStatus = async () => {
+            const targets = (liveConversation.members ?? [])
+                .map((m) => m.name)
+                .filter((n) => n && n !== me);
+
+            for (const userName of targets) {
+                if (cancelled) return;
+                try {
+                    const res = await checkOnline(userName);
+                    if (!cancelled) {
+                        dispatch(setUserOnline({ name: userName, online: Boolean(res?.status) }));
+                    }
+                } catch {
+                    // Bỏ qua nếu lỗi mạng tạm thời
+                }
+            }
+        };
+
+        syncOnlineStatus();
+        const timer = setInterval(syncOnlineStatus, 15000);
+
+        return () => {
+            cancelled = true;
+            clearInterval(timer);
+        };
+    }, [liveConversation?.id, liveConversation?.type, memberNamesKey, dispatch]);
+
     // Cuộn xuống cuối khi tải xong hoặc khi có tin nhắn mới trong cuộc trò chuyện hiện tại
     useEffect(() => {
         if (!loadingMessages && messages.length > 0) {
@@ -263,26 +304,28 @@ export default function ChatWindow({ conversation, onToggleInfo, onBackMobile }:
         if (textareaRef.current) {
             textareaRef.current.style.height = '24px';
         }
-
+        const tempId = -Date.now();
+        const optimisticMsg: ChatMessage = {
+            id: tempId,
+            name: senderName,
+            type: roomMode ? 1 : 0,
+            to: liveConversation.name,
+            mes: content,
+            createAt: nowActionTime(),
+        };
+        dispatch(appendMessage(optimisticMsg));
+        requestAnimationFrame(() => {
+            messagesEndRef.current?.scrollIntoView({behavior: 'smooth'});
+        });
         try {
             await sendChat(chatType, liveConversation.name, content);
             // const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
-            const optimisticMsg: ChatMessage = {
-                id: -Date.now(),
-                name: senderName,
-                type: roomMode ? 1 : 0,
-                to: liveConversation.name,
-                mes: content,
-                createAt: nowActionTime(),
-            };
 
-            dispatch(appendMessage(optimisticMsg));
-            requestAnimationFrame(() => {
-                messagesEndRef.current?.scrollIntoView({behavior: 'smooth'});
-            });
         } catch (err) {
-            showToast(err instanceof Error ? err.message : 'Gửi tin nhắn thất bại', 'error');
-        }
+        dispatch(removeMessage({ convId: liveConversation.id, messageId: tempId }));
+        setInputValue((prev) => prev || content);
+        showToast(err instanceof Error ? err.message : 'Gửi tin nhắn thất bại', 'error');
+    }
     };
 
     const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -459,7 +502,8 @@ export default function ChatWindow({ conversation, onToggleInfo, onBackMobile }:
 
                     {!loadingMessages && !messagesError && messages.length === 0 && renderEmptyChat()}
 
-                    {messages.map((msg) => {
+                    {messages.map((msg, idx) => {
+                        const showDateDivider = msg.dateLabel && msg.dateLabel !== messages[idx - 1]?.dateLabel;
                         const isMatched =
                             !!normalizedQuery &&
                             (msg.text.toLowerCase().includes(normalizedQuery) ||
@@ -467,19 +511,28 @@ export default function ChatWindow({ conversation, onToggleInfo, onBackMobile }:
                         const isCurrentMatch = activeMatch?.id === msg.id;
 
                         return (
-                            <div
-                                key={msg.id}
-                                data-msg-id={msg.id}
-                                className={
-                                    isCurrentMatch
-                                        ? 'chat-msg-match active'
-                                        : isMatched
-                                            ? 'chat-msg-match'
-                                            : undefined
-                                }
-                            >
-                                <MessageBubble message={msg} />
-                            </div>
+                            <Fragment key={msg.id}>
+                                {showDateDivider && (
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', margin: '16px 0' }}>
+                                        <div style={{ flex: 1, height: '1px', backgroundColor: '#e5e7eb' }} />
+                                        <span style={{ fontSize: '12px', color: '#9ca3af', whiteSpace: 'nowrap' }}>{msg.dateLabel}</span>
+                                        <div style={{ flex: 1, height: '1px', backgroundColor: '#e5e7eb' }} />
+                                    </div>
+                                )}
+
+                                <div
+                                    data-msg-id={msg.id}
+                                    className={
+                                        isCurrentMatch
+                                            ? 'chat-msg-match active'
+                                            : isMatched
+                                                ? 'chat-msg-match'
+                                                : undefined
+                                    }
+                                >
+                                    <MessageBubble message={msg} />
+                                </div>
+                            </Fragment>
                         );
                     })}
 
