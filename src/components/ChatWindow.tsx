@@ -115,7 +115,7 @@ export default function ChatWindow({ conversation, onToggleInfo, onBackMobile }:
         )
         : [];
 
-    // Xác định tin nhắn khớp hiện tại 
+    // 3. Xác định tin nhắn khớp hiện tại đang được trỏ tới (dùng % để xoay vòng từ cuối về đầu và ngược lại)
     const activeMatch =
         matchedMessages.length > 0
             ? matchedMessages[matchIndex % matchedMessages.length]
@@ -140,6 +140,7 @@ export default function ChatWindow({ conversation, onToggleInfo, onBackMobile }:
         const targetEl = messagesRef.current.querySelector<HTMLElement>(
             `[data-msg-id="${escapedId}"]`
         );
+        // Cuộn mượt đưa tin nhắn đó vào giữa vùng hiển thị
         targetEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, [activeMatch]);
 
